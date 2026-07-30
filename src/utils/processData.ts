@@ -6,7 +6,7 @@ import { toDate } from 'date-fns-tz';
 export type CsvFormat = 'legacy' | 'new';
 
 // New format columns (2025+)
-const NEW_FORMAT_COLUMNS = ['type', 'quantity', 'market_ticker', 'side', 'entry_price_cents', 'exit_price_cents', 'open_fees_cents', 'close_fees_cents', 'realized_pnl_without_fees_cents', 'realized_pnl_with_fees_cents', 'close_timestamp', 'open_timestamp'];
+const NEW_FORMAT_COLUMNS = ['type', 'quantity_fp', 'market_ticker', 'side', 'entry_price_dollars', 'exit_price_dollars', 'open_fees_dollars', 'close_fees_dollars', 'realized_pnl_without_fees_dollars', 'realized_pnl_with_fees_dollars', 'close_timestamp', 'open_timestamp'];
 
 // Legacy format columns
 const LEGACY_FORMAT_COLUMNS = ['Ticker', 'Type', 'Direction', 'Contracts', 'Average_Price', 'Created'];
@@ -539,20 +539,20 @@ const calculateBasicStats = (trades: Trade[], matchedTrades: MatchedTrade[]) => 
 
 interface NewFormatRow {
   type: string;
-  quantity: string;
+  quantity_fp: string;
   market_ticker: string;
   side: string;
-  entry_price_cents: string;
-  exit_price_cents: string;
-  open_fees_cents: string;
-  close_fees_cents: string;
-  realized_pnl_without_fees_cents: string;
-  realized_pnl_with_fees_cents: string;
+  entry_price_dollars: string;
+  exit_price_dollars: string;
+  open_fees_dollars: string;
+  close_fees_dollars: string;
+  realized_pnl_without_fees_dollars: string;
+  realized_pnl_with_fees_dollars: string;
   close_timestamp: string;
   open_timestamp: string;
 }
 
-const processNewFormat = (rawData: NewFormatRow[]): { trades: Trade[], matchedTrades: MatchedTrade[] } => {
+const processNewFormat = (rawData: any[]): { trades: Trade[], matchedTrades: MatchedTrade[] } => {
   const trades: Trade[] = [];
   const matchedTrades: MatchedTrade[] = [];
   let skippedRows = 0;
@@ -567,15 +567,15 @@ const processNewFormat = (rawData: NewFormatRow[]): { trades: Trade[], matchedTr
         return;
       }
       
-      const quantity = parseInt(row.quantity) || 0;
+      const quantity = parseFloat(row.quantity_fp) || 0;
       if (quantity === 0) return; // Skip zero quantity trades
       
-      const entryPrice = parseInt(row.entry_price_cents) || 0;
-      const exitPrice = parseInt(row.exit_price_cents) || 0;
-      const openFees = (parseInt(row.open_fees_cents) || 0) / 100; // Convert to dollars
-      const closeFees = (parseInt(row.close_fees_cents) || 0) / 100;
-      const pnlWithFees = (parseInt(row.realized_pnl_with_fees_cents) || 0) / 100;
-      const pnlWithoutFees = (parseInt(row.realized_pnl_without_fees_cents) || 0) / 100;
+      const entryPrice = parseFloat(row.entry_price_dollars) || 0;
+      const exitPrice = parseFloat(row.exit_price_dollars) || 0;
+      const openFees = parseFloat(row.open_fees_dollars) || 0;
+      const closeFees = parseFloat(row.close_fees_dollars) || 0;
+      const pnlWithFees = parseFloat(row.realized_pnl_with_fees_dollars) || 0;
+      const pnlWithoutFees = parseFloat(row.realized_pnl_without_fees_dollars) || 0;
       const totalFees = openFees + closeFees;
       
       const entryDate = new Date(row.open_timestamp);
@@ -596,19 +596,18 @@ const processNewFormat = (rawData: NewFormatRow[]): { trades: Trade[], matchedTr
       }
       const direction = side === 'yes' ? 'Yes' : 'No';
       
-      // Determine exit type based on exit price (0 or 100 = settlement, otherwise trade)
-      const exitType = (exitPrice === 0 || exitPrice === 100) ? 'settlement' : 'trade';
+      // Determine exit type - in the new format, these are settlement trades
+      const exitType = 'settlement';
       
       // Create a Trade object for compatibility with existing stats calculations
-      // This represents a "virtual" exit trade in the legacy format
-      const entryCost = (quantity * entryPrice) / 100; // Convert cents to dollars
+      const entryCost = quantity * entryPrice;
       const trade: Trade = {
         Ticker: row.market_ticker,
         Type: exitType,
         Direction: direction,
-        Contracts: quantity,
-        Average_Price: entryPrice, // Entry price in cents
-        Realized_Revenue: exitType === 'settlement' ? (exitPrice === 100 ? quantity : 0) : quantity,
+        Contracts: Math.round(quantity),
+        Average_Price: (entryPrice * 100),
+        Realized_Revenue: exitPrice === 1 ? Math.round(quantity) : 0,
         Realized_Cost: entryCost,
         Realized_Profit: pnlWithFees,
         Fees: totalFees,
@@ -626,7 +625,7 @@ const processNewFormat = (rawData: NewFormatRow[]): { trades: Trade[], matchedTr
         Exit_Date: exitDate,
         Entry_Direction: direction,
         Exit_Type: exitType,
-        Contracts: quantity,
+        Contracts: Math.round(quantity),
         Entry_Cost: entryCost,
         Realized_Profit: pnlWithoutFees,
         Net_Profit: pnlWithFees,
